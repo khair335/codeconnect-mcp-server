@@ -1,32 +1,108 @@
-// TODO: Implement MCP Server in Phase 2
-// This is a placeholder for the Model Context Protocol server implementation
+import { Server } from '@modelcontextprotocol/sdk/server/index.js';
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
+import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
+import { Tool } from '@modelcontextprotocol/sdk/types.js';
+import { GitHubTools } from './tools/GitHubTools';
+import { JiraTools } from './tools/JiraTools';
 
 export class DeveloperToolsMCPServer {
-  private tools: Map<string, any> = new Map();
-  
+  private server: Server;
+  private tools: Map<string, Tool> = new Map();
+  private githubTools: GitHubTools;
+  private jiraTools: JiraTools;
+
   constructor() {
-    console.log('🔧 MCP Server initialized (placeholder)');
-    this.registerPlaceholderTools();
+    this.server = new Server(
+      {
+        name: 'developer-tools-mcp-server',
+        version: '1.0.0',
+      },
+      {
+        capabilities: {
+          tools: {},
+        },
+      }
+    );
+
+    this.githubTools = new GitHubTools();
+    this.jiraTools = new JiraTools();
+    
+    this.registerTools();
+    this.setupHandlers();
   }
-  
-  private registerPlaceholderTools(): void {
-    // Placeholder tools - will be implemented in Phase 2
-    this.tools.set('placeholder', {
-      name: 'placeholder',
-      description: 'Placeholder tool - implementation coming in Phase 2',
-      inputSchema: { type: 'object' }
+
+  private registerTools(): void {
+    // Register GitHub tools
+    const githubToolList = this.githubTools.getToolList();
+    githubToolList.forEach((tool: Tool) => {
+      this.tools.set(tool.name, tool);
+    });
+
+    // Register Jira tools
+    const jiraToolList = this.jiraTools.getToolList();
+    jiraToolList.forEach((tool: Tool) => {
+      this.tools.set(tool.name, tool);
+    });
+
+    console.log(`🔧 Registered ${this.tools.size} MCP tools`);
+  }
+
+  private setupHandlers(): void {
+    // Handle list tools requests
+    this.server.setRequestHandler(ListToolsRequestSchema, async () => {
+      return {
+        tools: Array.from(this.tools.values()),
+      };
+    });
+
+    // Handle tool calls
+    this.server.setRequestHandler(CallToolRequestSchema, async (request) => {
+      const { name, arguments: args } = request.params;
+      
+      try {
+        const tool = this.tools.get(name);
+        if (!tool) {
+          throw new Error(`Tool '${name}' not found`);
+        }
+
+        console.log(`🔧 Executing tool: ${name}`, args);
+        
+        let result;
+        if (name.startsWith('github_')) {
+          result = await this.githubTools.executeTool(name, args);
+        } else if (name.startsWith('jira_')) {
+          result = await this.jiraTools.executeTool(name, args);
+        } else {
+          throw new Error(`Unknown tool category: ${name}`);
+        }
+
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(result, null, 2),
+            },
+          ],
+        };
+      } catch (error) {
+        console.error(`❌ Error executing tool ${name}:`, error);
+        throw error;
+      }
     });
   }
-  
-  public getAvailableTools(): any[] {
+
+  public async start(): Promise<void> {
+    const transport = new StdioServerTransport();
+    await this.server.connect(transport);
+    console.log('🚀 MCP Server started and ready to handle requests');
+  }
+
+  public getAvailableTools(): Tool[] {
     return Array.from(this.tools.values());
   }
-  
-  public async handleToolCall(toolName: string, args: any): Promise<any> {
-    console.log(`🔧 Tool call received: ${toolName}`, args);
-    return {
-      success: false,
-      error: 'MCP Server not yet implemented - coming in Phase 2'
-    };
+
+  public async stop(): Promise<void> {
+    await this.server.close();
+    console.log('🛑 MCP Server stopped');
   }
 }
